@@ -47,7 +47,51 @@
     </style>
 </head>
 <body class="min-h-screen flex flex-col antialiased selection:bg-indigo-100 selection:text-indigo-900">
+<div id="passcode-gate" style="position:fixed;inset:0;z-index:9999;background:#f8fafc;display:flex;align-items:center;justify-content:center;padding:24px;">
+  <div style="width:100%;max-width:360px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:24px;box-shadow:0 4px 16px rgba(0,0,0,0.06);">
+    <h2 style="margin:0 0 8px;font-size:18px;color:#0f172a;">合言葉を入力してください</h2>
+    <p style="margin:0 0 16px;font-size:13px;color:#475569;">投票画面を開くには合言葉が必要です。</p>
+    <input id="passcode-input" type="password" placeholder="合言葉" autocomplete="off" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:15px;margin-bottom:12px;" />
+    <button id="passcode-submit" type="button" style="width:100%;padding:10px 12px;border:none;border-radius:8px;background:#2563eb;color:#ffffff;font-size:15px;font-weight:600;cursor:pointer;">入る</button>
+    <p id="passcode-error" style="display:none;margin:10px 0 0;font-size:13px;color:#dc2626;">合言葉が違います。</p>
+  </div>
+</div>
 
+<script>
+(function () {
+  const PASSCODE = "ここで一句";
+  const STORAGE_KEY = "vote_gate_unlocked_v1";
+  const gate = document.getElementById("passcode-gate");
+  const input = document.getElementById("passcode-input");
+  const button = document.getElementById("passcode-submit");
+  const errorText = document.getElementById("passcode-error");
+
+  function unlock() {
+    sessionStorage.setItem(STORAGE_KEY, "1");
+    if (gate) gate.style.display = "none";
+  }
+
+  if (sessionStorage.getItem(STORAGE_KEY) === "1") {
+    if (gate) gate.style.display = "none";
+    return;
+  }
+
+  function checkPasscode() {
+    if (input.value === PASSCODE) {
+      errorText.style.display = "none";
+      unlock();
+    } else {
+      errorText.style.display = "block";
+      input.select();
+    }
+  }
+
+  button.addEventListener("click", checkPasscode);
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") checkPasscode();
+  });
+})();
+</script>
     <!-- トースト通知コンテナ -->
     <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
