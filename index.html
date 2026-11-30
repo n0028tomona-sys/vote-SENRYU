@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>毎日マルチ投票システム（1日20票・1項目最大5票）</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Noto Sans JP & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+        /* カスタムスクロールバー */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        .vote-pill-active {
+            transform: scale(1.05);
+            box-shadow: 0 2px 8px -1px rgba(79, 70, 229, 0.35);
+        }
+        @keyframes pulse-subtle {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.85; }
+        }
+        .animate-pulse-subtle {
+            animation: pulse-subtle 2s infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-indigo-100 selection:text-indigo-900">
+
+    <!-- トースト通知コンテナ -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- スティッキーヘッダー & 投票ダッシュボード -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm transition-all">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+            <!-- 上段：タイトル・日付・管理ボタン -->
+            <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center text-white shadow-md shadow-indigo-200">
+                        <i data-lucide="vote" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h1 id="poll-title-display" class="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">毎日マルチ投票ランキング</h1>
+                            <span class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                1日20票 / 1項目最大5票
+                            </span>
+                        </div>
+                        <div class="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
+                            <span class="inline-flex items-center gap-1 font-medium text-slate-700">
+                                <i data-lucide="calendar" class="w-3.5 h-3.5 text-indigo-500"></i>
+                                <span id="current-date-display">2026年12月1日</span>
+                            </span>
+                            <span>•</span>
+                            <span id="day-counter-badge" class="font-semibold text-violet-600">Day 1</span>
+                            <span id="countdown-display" class="hidden md:inline text-slate-400"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- アクションツールバー -->
+                <div class="flex items-center gap-2">
+                    <button id="btn-next-day" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 transition shadow-xs" title="日付を1日進めて翌日分の投票をテストします">
+                        <i data-lucide="fast-forward" class="w-3.5 h-3.5 text-amber-600"></i>
+                        <span>次の日に進める<span class="hidden sm:inline">（テスト用）</span></span>
+                    </button>
+                    <button id="btn-open-manage" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition">
+                        <i data-lucide="settings-2" class="w-3.5 h-3.5"></i>
+                        <span>選択肢編集・CSV</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 下段：本日の投票ステータス & 確定ボタン -->
+            <div class="pt-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <!-- 票数ゲージとステータス -->
+                <div class="flex-1 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6">
+                    <div class="flex items-center justify-between sm:justify-start gap-4">
+                        <div>
+                            <span class="text-xs font-semibold text-slate-500 block">本日の残り票数</span>
+                            <div class="flex items-baseline gap-1">
+                                <span id="remaining-votes-count" class="text-2xl sm:text-3xl font-black text-indigo-600 tabular-nums">20</span>
+                                <span class="text-sm font-bold text-slate-400">/ 20 票</span>
+                            </div>
+                        </div>
+                        <div class="h-8 w-px bg-slate-200"></div>
+                        <div>
+                            <span class="text-xs font-semibold text-slate-500 block">本日の配分済み</span>
+                            <div class="flex items-baseline gap-1">
+                                <span id="allocated-votes-count" class="text-xl sm:text-2xl font-extrabold text-slate-800 tabular-nums">0</span>
+                                <span class="text-xs font-semibold text-slate-500">票 (<span id="selected-items-count">0</span>項目)</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- プログレスバー -->
+                    <div class="flex-1 max-w-md">
+                        <div class="flex justify-between text-[11px] font-semibold text-slate-500 mb-1">
+                            <span id="status-message-text">各項目に最大5票まで振り分けられます</span>
+                            <span id="progress-percent">0%</span>
+                        </div>
+                        <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200/60">
+                            <div id="vote-progress-bar" class="h-full bg-gradient-to-r from-indigo-500 to-violet-500 rounded-full transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 投票確定 / リセットコントロール -->
+                <div id="voting-action-area" class="flex items-center gap-2 shrink-0">
+                    <button id="btn-clear-draft" type="button" class="px-3 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition disabled:opacity-40 disabled:pointer-events-none">
+                        配分クリア
+                    </button>
+                    <button id="btn-submit-votes" type="button" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-extrabold text-white bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] shadow-md shadow-indigo-200 transition disabled:opacity-50 disabled:cursor-not-allowed">
+                        <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                        <span>本日の投票を確定する</span>
+                    </button>
+                </div>
+
+                <!-- 投票完了済みバナー（投票後に表示） -->
+                <div id="voted-completed-banner" class="hidden items-center justify-between sm:justify-end gap-3 bg-emerald-50 border border-emerald-200 px-4 py-2 rounded-xl">
+                    <div class="flex items-center gap-2 text-emerald-800">
+                        <i data-lucide="badge-check" class="w-5 h-5 text-emerald-600 shrink-0"></i>
+                        <div>
+                            <p class="text-xs sm:text-sm font-extrabold">本日の投票は完了しました！</p>
+                            <p class="text-[11px] text-emerald-700">次回投票は翌日に解放されます（「次の日に進める」でテスト可）</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        
+        <!-- 検索・フィルター・表示切替バー -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <!-- 検索ボックス -->
+            <div class="relative flex-1 max-w-lg">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input id="search-input" type="text" placeholder="150件の選択肢から名前・番号・カテゴリで高速検索..." 
+                    class="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 focus:bg-white transition">
+                <button id="btn-clear-search" type="button" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- フィルタータブ & ランキング表示切替 -->
+            <div class="flex flex-wrap items-center justify-between sm:justify-start gap-2">
+                <div class="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200/70" role="tablist">
+                    <button type="button" data-filter="all" class="filter-tab px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs transition">
+                        すべて (<span id="count-all">150</span>)
+                    </button>
+                    <button type="button" data-filter="selected" class="filter-tab px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition">
+                        本日選択中 (<span id="count-selected">0</span>)
+                    </button>
+                    <button type="button" data-filter="top" class="filter-tab px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition">
+                        上位ランキング
+                    </button>
+                </div>
+
+                <!-- ソート順セレクト -->
+                <select id="sort-select" class="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:border-indigo-500 cursor-pointer">
+                    <option value="id">番号順 (No.1〜)</option>
+                    <option value="rank">累計得票数順 (ランキング)</option>
+                    <option value="today">本日の配分票数順</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- リアルタイム累計ランキング（グラフ付きリーダーボード・折りたたみ/展開可能） -->
+        <section id="leaderboard-section" class="mb-6 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="px-5 py-3.5 bg-gradient-to-r from-slate-900 to-indigo-950 text-white flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <i data-lucide="trophy" class="w-5 h-5 text-amber-400"></i>
+                    <h2 class="text-sm sm:text-base font-extrabold tracking-tight">リアルタイム累計ランキング TOP 10</h2>
+                    <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/15 text-indigo-100 font-medium">
+                        総投票数: <strong id="total-cumulative-votes">0</strong> 票
+                    </span>
+                </div>
+                <button id="btn-toggle-leaderboard" type="button" class="text-xs font-bold text-indigo-200 hover:text-white flex items-center gap-1 transition">
+                    <span id="leaderboard-toggle-text">閉じる</span>
+                    <i id="leaderboard-toggle-icon" data-lucide="chevron-up" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div id="leaderboard-body" class="p-4 sm:p-5">
+                <div id="leaderboard-list" class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-3">
+                    <!-- JSで動的生成 -->
+                </div>
+            </div>
+        </section>
+
+        <!-- 選択肢リストヘッダー情報 -->
+        <div class="flex items-center justify-between mb-3 px-1">
+            <p class="text-xs font-bold text-slate-500">
+                表示中: <span id="visible-items-count" class="text-slate-900">150</span> 件
+                <span id="active-filter-label" class="ml-1 text-indigo-600"></span>
+            </p>
+            <p class="text-[11px] text-slate-400 hidden sm:block">
+                💡 0〜5のボタンをクリックするか、＋/−ボタンで素早く投票数を調整できます
+            </p>
+        </div>
+
+        <!-- 選択肢グリッド/リスト -->
+        <div id="candidates-container" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+            <!-- JSで高速レンダリング -->
+        </div>
+
+        <!-- 検索結果ゼロ時のエンプティステート -->
+        <div id="empty-state" class="hidden bg-white rounded-2xl border border-slate-200 p-12 text-center my-4">
+            <div class="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                <i data-lucide="search-x" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-base font-bold text-slate-800 mb-1">該当する選択肢が見つかりません</h3>
+            <p class="text-xs text-slate-500 mb-4">検索キーワードを変更するか、フィルターをリセットしてください。</p>
+            <button id="btn-reset-filters" type="button" class="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition">
+                すべての選択肢を表示
+            </button>
+        </div>
+    </main>
+
+    <!-- 投票確定確認モーダル -->
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div class="px-6 py-4 bg-indigo-600 text-white flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="check-circle" class="w-5 h-5"></i>
+                    <h3 class="text-base font-extrabold">本日の投票内容を確定しますか？</h3>
+                </div>
+                <button type="button" class="close-confirm-modal text-indigo-200 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-6">
+                <div id="confirm-warning-box" class="hidden mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
+                    <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
+                    <div>
+                        <p class="font-bold">まだ残り <span id="confirm-remaining-votes">0</span> 票余っています！</p>
+                        <p class="mt-0.5">確定すると本日の投票は終了し、翌日まで追加投票できません。このまま確定しますか？</p>
+                    </div>
+                </div>
+
+                <p class="text-xs font-bold text-slate-500 mb-2">本日の投票内訳（合計 <span id="confirm-total-votes" class="text-indigo-600 text-sm">0</span> / 20 票）：</p>
+                <div id="confirm-summary-list" class="max-h-60 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl bg-slate-50/50 px-3">
+                    <!-- 選択リスト -->
+                </div>
+
+                <div class="mt-6 flex items-center justify-end gap-2.5">
+                    <button type="button" class="close-confirm-modal px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 border border-slate-200 transition">
+                        戻って修正する
+                    </button>
+                    <button id="btn-final-confirm" type="button" class="px-5 py-2.5 rounded-xl text-xs font-extrabold text-white bg-indigo-600 hover:bg-indigo-700 shadow-md shadow-indigo-200 transition">
+                        この内容で投票を確定する
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 選択肢編集・インポート・CSV管理モーダル -->
+    <div id="manage-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="database" class="w-5 h-5 text-indigo-600"></i>
+                    <h3 class="text-base font-extrabold text-slate-900">選択肢リストの編集・一括インポート・CSV出力</h3>
+                </div>
+                <button id="btn-close-manage" type="button" class="text-slate-400 hover:text-slate-700 p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="p-6 overflow-y-auto space-y-5">
+                <!-- 投票タイトル設定 -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1.5">投票イベントのタイトル</label>
+                    <input id="input-poll-title" type="text" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm font-medium focus:outline-none focus:border-indigo-500" placeholder="例：第1回 キャラクター総選挙">
+                </div>
+
+                <!-- 選択肢一括テキストエリア -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-bold text-slate-700">
+                            選択肢一覧（1行につき1項目・現在 <span id="editor-line-count" class="text-indigo-600">150</span> 件）
+                        </label>
+                        <span class="text-[11px] text-slate-500">「項目名, カテゴリ」のようにカンマ区切りも可</span>
+                    </div>
+                    <textarea id="textarea-candidates" rows="10" class="w-full p-3.5 border border-slate-300 rounded-xl text-xs font-mono leading-relaxed focus:outline-none focus:border-indigo-500 bg-slate-50 focus:bg-white" placeholder="選択肢1&#10;選択肢2&#10;選択肢3..."></textarea>
+                    <p class="text-[11px] text-slate-500 mt-1.5">
+                        ※ 150件前後など任意の数の選択肢を貼り付けて「リストを更新」を押すと、即座に反映されます。
+                    </p>
+                </div>
+
+                <!-- CSVエクスポート & データ初期化 -->
+                <div class="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button id="btn-export-csv" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            <span>累計結果をCSVダウンロード</span>
+                        </button>
+                        <button id="btn-reset-sample" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition">
+                            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                            <span>初期150件・全データリセット</span>
+                        </button>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <button id="btn-cancel-manage" type="button" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 border border-slate-200 transition">
+                            キャンセル
+                        </button>
+                        <button id="btn-save-candidates" type="button" class="px-5 py-2 rounded-xl text-xs font-extrabold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition">
+                            リストを更新して保存
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- リセット確認用インラインモーダル（alert/confirm代替） -->
+    <div id="reset-confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <div class="flex items-center gap-3 text-rose-600 mb-3">
+                <div class="w-10 h-10 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
+                    <i data-lucide="alert-octagon" class="w-5 h-5"></i>
+                </div>
+                <h3 class="text-base font-extrabold text-slate-900">すべての投票データを初期化しますか？</h3>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed mb-5">
+                これまでの累計得票数、投票履歴、およびカスタマイズした選択肢がすべてリセットされ、初期状態の150件のサンプルデータに戻ります。この操作は取り消せません。
+            </p>
+            <div class="flex justify-end gap-2">
+                <button id="btn-cancel-reset" type="button" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 border border-slate-200">
+                    キャンセル
+                </button>
+                <button id="btn-execute-reset" type="button" class="px-4 py-2 rounded-xl text-xs font-extrabold text-white bg-rose-600 hover:bg-rose-700">
+                    初期化する
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * 毎日マルチ投票システム（1日20票・1項目最大5票）
+         * - 150件のサンプルデータ生成
+         * - localStorageによる日次投票状態・累計票数・シミュレーション日付の永続化
+         * - 高速検索・フィルタリング・リアルタイムランキング表示
+         */
+
+        const STORAGE_KEY = 'daily_multivote_poll_v1';
+        const MAX_DAILY_VOTES = 20;
+        const MAX_VOTES_PER_ITEM = 5;
+
+        // 150件のリアルで分かりやすいサンプル選択肢を生成する関数
+        function generateDefault150Candidates() {
+            const categories = [
+                { name: 'グルメ・スイーツ', items: [
+                    '濃厚抹茶ティラミス', '熟成黒毛和牛ハンバーグ', '札幌味噌バターコーンラーメン', '博多明太子もつ鍋', '宇治抹茶パフェ',
+                    '北海道生クリームソフト', '自家製ベーコンのカルボナーラ', 'とろける半熟卵のオムライス', '特製スパイスカレー', '本格ナポリピッツァ・マルゲリータ',
+                    '厚切り牛タン塩焼き', '新鮮海鮮丼（特上）', '台湾風タピオカミルクティー', '焦がしキャラメルプリン', '焼きたてクロワッサン',
+                    '広島風お好み焼き', '名古屋ひつまぶし', '仙台ずんだシェイク', '讃岐釜玉うどん', '京都湯豆腐御膳',
+                    'マンゴーかき氷', 'バスクチーズケーキ', 'トリュフ香るフライドポテト', '海老天ぷら盛り合わせ', 'フルーツサンド（あまおう）',
+                    '石焼きビビンバ', '小籠包（スープたっぷり）', 'クラシックショコラ', 'ほうじ茶ラテ', 'シナモンロール'
+                ]},
+                { name: '旅行・観光スポット', items: [
+                    '京都・嵐山の竹林と渡月橋', '北海道・富良野のラベンダー畑', '沖縄・宮古島の与那覇前浜ビーチ', '神奈川・箱根の露天風呂温泉', '長野・上高地の清流トレッキング',
+                    '石川・金沢の兼六園とひがし茶屋街', '広島・厳島神社の大鳥居', '岐阜・白川郷の合掌造り集落', '青森・奥入瀬渓流の紅葉', '大分・由布院温泉の朝霧',
+                    '東京・浅草寺とスカイツリー散策', '兵庫・城崎温泉の外湯めぐり', '奈良・奈良公園と東大寺大仏殿', '静岡・伊豆半島ジオパーク', '山梨・河口湖から望む逆さ富士',
+                    '香川・直島のアート巡り', '鹿児島・屋久島の縄文杉', '長崎・ハウステンボスのイルミネーション', '和歌山・熊野古道と那智の滝', '三重・伊勢神宮おかげ横丁',
+                    '秋田・角館の武家屋敷と枝垂れ桜', '新潟・佐渡島のたらい舟体験', '島根・出雲大社と稲佐の浜', '高知・四万十川の沈下橋', '富山・立山黒部アルペンルート',
+                    '北海道・小樽運河の夜景', '沖縄・美ら海水族館', '栃木・日光東照宮と華厳の滝', '愛媛・道後温泉本館', '福岡・太宰府天満宮'
+                ]},
+                { name: '趣味・エンタメ', items: [
+                    '映画館でのレイトショー鑑賞', '焚き火を囲むソロキャンプ', 'アナログレコードで聴くジャズ', '美術館での特別展巡り', '週末のボードゲームカフェ',
+                    '早朝の公園ランニング', '自家焙煎コーヒーのハンドドリップ', '星空観測・天体撮影', 'サウナ＆水風呂でととのう', '古書店街での掘り出し物探し',
+                    '謎解きリアル脱出ゲーム', 'プラモデル・ジオラマ制作', 'オーケストラの生演奏コンサート', '家庭菜園でハーブ育て', 'サイクリングで海沿い散歩',
+                    'パン・お菓子作り体験', '水族館のナイトアクアリウム', '落語・お笑いライブ鑑賞', 'デジタルイラスト制作', 'ボルダリング・クライミング',
+                    '温泉街での卓球大会', 'プラネタリウムでリラックス', '料理教室で本格中華に挑戦', '読書カフェで長編小説読破', '写真散歩（スナップ撮影）',
+                    '陶芸体験でマイ茶碗作り', 'eスポーツ観戦イベント', 'ヨガ・ストレッチ習慣', 'ミュージカル観劇', '花火大会の特等席鑑賞'
+                ]},
+                { name: 'ガジェット・便利アイテム', items: [
+                    'ノイズキャンセリング完全ワイヤレスイヤホン', '4K有機ELモバイルモニター', '超軽量折りたたみ傘', '高速GaN充電器（100W対応）', 'スマートウォッチ（睡眠トラッキング）',
+                    '静音メカニカルキーボード', '人間工学エルゴノミクスチェア', '真空断熱ステンレスタンブラー', 'ロボット掃除機（水拭き機能付き）', '電子書籍リーダー（防水モデル）',
+                    'ポータブルプロジェクター', '電気圧力鍋・自動調理ポット', '姿勢サポートクッション', 'スマートロック（玄関キーレス化）', '大容量モバイルバッテリー',
+                    '高機能シャワーヘッド（マイクロバブル）', 'デスクライト（自動調光機能）', 'コードレススティック掃除機', 'アロマディフューザー', 'トラックボールマウス',
+                    '折りたたみ式ノートPCスタンド', 'スマートスピーカー', '衣類スチーマー', 'ネックマッサージャー', '防水Bluetoothスピーカー',
+                    'ラベルライター（スマホ連携）', '体組成計（アプリ自動記録）', '電動コーヒーミル', '空気清浄機（加湿機能付き）', '紛失防止スマートタグ'
+                ]},
+                { name: 'ライフスタイル・習慣', items: [
+                    '朝活で1時間の自由時間確保', '週1回のデジタルデトックス', '寝る前の3行感謝日記', '毎日8,000歩ウォーキング', '月2冊の読書習慣',
+                    '白湯を飲んで1日をスタート', 'デスク周りの毎晩リセット片付け', '週末の作り置きおかず準備', '1日2リットルの水分補給', '朝日を浴びて体内時計リセット',
+                    '新しい英単語を毎日5個覚える', '湯船に15分ゆっくり浸かる', '観葉植物のお世話と観察', '家計簿アプリで支出の見える化', '寝る1時間前のスマホオフ',
+                    '季節の花を部屋に飾る', '週1回のストレッチ＆瞑想', '旬の食材を使った自炊チャレンジ', '散歩中に新しい道を開拓する', 'お気に入りの入浴剤コレクション',
+                    '休日の昼寝（パワーナップ20分）', '不用品を1日1つ手放すミニマル習慣', 'ラジオを聴きながら家事をする', '姿勢を意識して深呼吸する', '友人や家族への近況メッセージ',
+                    '美術館・博物館の年間パス活用', 'お弁当を持参してランチ節約', '睡眠環境（枕・寝具）のアップデート', '感謝を言葉にして伝える習慣', '小さな目標達成のご褒美タイム'
+                ]}
+            ];
+
+            const list = [];
+            let idCounter = 1;
+            categories.forEach(cat => {
+                cat.items.forEach(itemName => {
+                    list.push({
+                        id: idCounter++,
+                        name: itemName,
+                        category: cat.name,
+                        totalVotes: 0
+                    });
+                });
+            });
+            return list;
+        }
+
+        // 今日の日付文字列（YYYY-MM-DD）を取得
+        function getRealTodayString() {
+            const now = new Date();
+            const y = now.getFullYear();
+            const m = String(now.getMonth() + 1).padStart(2, '0');
+            const d = String(now.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        // 日付文字列に日数を加算
+        function addDaysToDateStr(dateStr, daysToAdd) {
+            const [y, m, d] = dateStr.split('-').map(Number);
+            const dt = new Date(y, m - 1, d);
+            dt.setDate(dt.getDate() + daysToAdd);
+            const ny = dt.getFullYear();
+            const nm = String(dt.getMonth() + 1).padStart(2, '0');
+            const nd = String(dt.getDate()).padStart(2, '0');
+            return `${ny}-${nm}-${nd}`;
+        }
+
+        // 日本語フォーマット日付表示
+        function formatJapaneseDate(dateStr) {
+            const [y, m, d] = dateStr.split('-').map(Number);
+            const dt = new Date(y, m - 1, d);
+            const weekdays = ['日', '月', '火', '水', '木', '金', '土'];
+            return `${y}年${m}月${d}日 (${weekdays[dt.getDay()]})`;
+        }
+
+        // アプリケーション状態
+        let state = {
+            pollTitle: '毎日マルチ投票ランキング（全150項目）',
+            candidates: [],
+            dayOffset: 0, // テスト用日付オフセット
+            votedDates: {}, // { "2026-12-01": { "12": 5, "45": 3, ... } }
+            draftVotes: {}  // 本日の未確定配分 { [id]: count }
+        };
+
+        // UIフィルター・ソート状態
+        let uiState = {
+            searchQuery: '',
+            filterTab: 'all', // 'all' | 'selected' | 'top'
+            sortBy: 'id',     // 'id' | 'rank' | 'today'
+            leaderboardOpen: true
+        };
+
+        // 状態の読み込み
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && Array.isArray(parsed.candidates) && parsed.candidates.length > 0) {
+                        state = {
+                            pollTitle: parsed.pollTitle || '毎日マルチ投票ランキング',
+                            candidates: parsed.candidates,
+                            dayOffset: Number(parsed.dayOffset) || 0,
+                            votedDates: parsed.votedDates || {},
+                            draftVotes: parsed.draftVotes || {}
+                        };
+                        return;
+                    }
+                }
+            } catch (e) {
+                console.error('Failed to load state from localStorage:', e);
+            }
+            // 初期データセットアップ
+            state.candidates = generateDefault150Candidates();
+            saveState();
+        }
+
+        // 状態の保存
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {
+                console.error('Failed to save state:', e);
+                showToast('データの保存に失敗しました（ストレージ容量制限など）', 'error');
+            }
+        }
+
+        // 現在の有効日付（シミュレーションオフセット込み）
+        function getEffectiveDateStr() {
+            return addDaysToDateStr(getRealTodayString(), state.dayOffset);
+        }
+
+        // 本日すでに投票済みか判定
+        function hasVotedToday() {
+            const today = getEffectiveDateStr();
+            return Boolean(state.votedDates && state.votedDates[today]);
+        }
+
+        // 本日の配分票数マップを取得（投票済みなら確定記録、未投票ならdraftVotes）
+        function getTodayVotesMap() {
+            const today = getEffectiveDateStr();
+            if (hasVotedToday()) {
+                return state.votedDates[today] || {};
+            }
+            return state.draftVotes || {};
+        }
+
+        // 本日の合計使用票数を計算
+        function getTodayUsedVotesTotal() {
+            const map = getTodayVotesMap();
+            return Object.values(map).reduce((sum, val) => sum + (Number(val) || 0), 0);
+        }
+
+        // トースト通知表示
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-slate-900 text-white border-slate-700',
+                success: 'bg-emerald-600 text-white border-emerald-500',
+                warning: 'bg-amber-600 text-white border-amber-500',
+                error: 'bg-rose-600 text-white border-rose-500'
+            };
+            toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-xs sm:text-sm font-bold flex items-center gap-2 transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // 特定の選択肢の本日票数を設定（0〜5）
+        function setItemVote(candidateId, newCount) {
+            if (hasVotedToday()) {
+                showToast('本日の投票はすでに確定済みです。「次の日に進める」で翌日分をテストできます。', 'warning');
+                return;
+            }
+
+            const clamped = Math.max(0, Math.min(MAX_VOTES_PER_ITEM, newCount));
+            const currentCount = state.draftVotes[candidateId] || 0;
+            if (clamped === currentCount) return;
+
+            const currentTotal = getTodayUsedVotesTotal();
+            const diff = clamped - currentCount;
+
+            if (currentTotal + diff > MAX_DAILY_VOTES) {
+                const remaining = MAX_DAILY_VOTES - currentTotal;
+                if (remaining <= 0) {
+                    showToast(`本日の持ち票（${MAX_DAILY_VOTES}票）をすべて使い切っています！`, 'warning');
+                } else {
+                    showToast(`残り票数はあと ${remaining} 票です（最大${MAX_DAILY_VOTES}票まで）。`, 'warning');
+                }
+                return;
+            }
+
+            if (clamped === 0) {
+                delete state.draftVotes[candidateId];
+            } else {
+                state.draftVotes[candidateId] = clamped;
+            }
+
+            saveState();
+            renderAll();
+        }
+
+        // ランク計算（累計得票数に基づく順位マップを作成）
+        function computeRanks() {
+            const sorted = [...state.candidates].sort((a, b) => {
+                if (b.totalVotes !== a.totalVotes) return b.totalVotes - a.totalVotes;
+                return a.id - b.id;
+            });
+            const rankMap = {};
+            let currentRank = 1;
+            sorted.forEach((item, idx) => {
+                if (idx > 0 && item.totalVotes < sorted[idx - 1].totalVotes) {
+                    currentRank = idx + 1;
+                }
+                rankMap[item.id] = currentRank;
+            });
+            return { sortedByRank: sorted, rankMap };
+        }
+
+        // 全体UIの再描画
+        function renderAll() {
+            const voted = hasVotedToday();
+            const todayVotesMap = getTodayVotesMap();
+            const usedTotal = getTodayUsedVotesTotal();
+            const remaining = MAX_DAILY_VOTES - usedTotal;
+            const selectedCount = Object.keys(todayVotesMap).filter(k => todayVotesMap[k] > 0).length;
+
+            // ヘッダー情報更新
+            document.getElementById('poll-title-display').textContent = state.pollTitle;
+            document.getElementById('current-date-display').textContent = formatJapaneseDate(getEffectiveDateStr());
+            const votedDaysCount = Object.keys(state.votedDates).length;
+            document.getElementById('day-counter-badge').textContent = `Day ${state.dayOffset + 1}（累計投票日数: ${votedDaysCount}日）`;
+
+            // 票数カウンター更新
+            const remEl = document.getElementById('remaining-votes-count');
+            remEl.textContent = voted ? '0' : String(remaining);
+            remEl.className = `text-2xl sm:text-3xl font-black tabular-nums ${
+                voted ? 'text-slate-400' : remaining === 0 ? 'text-emerald-600' : 'text-indigo-600'
+            }`;
+
+            document.getElementById('allocated-votes-count').textContent = String(usedTotal);
+            document.getElementById('selected-items-count').textContent = String(selectedCount);
+
+            // プログレスバー
+            const pct = Math.min(100, Math.round((usedTotal / MAX_DAILY_VOTES) * 100));
+            document.getElementById('progress-percent').textContent = `${pct}%`;
+            const bar = document.getElementById('vote-progress-bar');
+            bar.style.width = `${pct}%`;
+            if (voted) {
+                bar.className = 'h-full bg-emerald-500 rounded-full transition-all duration-300';
+                document.getElementById('status-message-text').textContent = '本日の投票は確定済みです';
+            } else if (remaining === 0) {
+                bar.className = 'h-full bg-emerald-500 rounded-full transition-all duration-300';
+                document.getElementById('status-message-text').textContent = '20票すべて配分完了！「投票を確定する」を押してください';
+            } else {
+                bar.className = 'h-full bg-gradient-to-r from-indigo-500 to-violet-500 rounded-full transition-all duration-300';
+                document.getElementById('status-message-text').textContent = `あと ${remaining} 票配分できます（1項目最大5票）`;
+            }
+
+            // アクションボタン vs 完了バナー切替
+            const actionArea = document.getElementById('voting-action-area');
+            const completedBanner = document.getElementById('voted-completed-banner');
+            if (voted) {
+                actionArea.classList.add('hidden');
+                completedBanner.classList.remove('hidden');
+                completedBanner.classList.add('flex');
+            } else {
+                actionArea.classList.remove('hidden');
+                completedBanner.classList.add('hidden');
+                completedBanner.classList.remove('flex');
+
+                document.getElementById('btn-clear-draft').disabled = usedTotal === 0;
+                document.getElementById('btn-submit-votes').disabled = usedTotal === 0;
+            }
+
+            // タブカウント更新
+            document.getElementById('count-all').textContent = String(state.candidates.length);
+            document.getElementById('count-selected').textContent = String(selectedCount);
+
+            // ランク計算とリーダーボード描画
+            const { sortedByRank, rankMap } = computeRanks();
+            renderLeaderboard(sortedByRank, rankMap);
+
+            // 選択肢カード描画
+            renderCandidates(rankMap, todayVotesMap, voted, remaining);
+        }
+
+        // リーダーボードTOP10描画
+        function renderLeaderboard(sortedByRank, rankMap) {
+            const totalAllVotes = state.candidates.reduce((sum, c) => sum + c.totalVotes, 0);
+            document.getElementById('total-cumulative-votes').textContent = totalAllVotes.toLocaleString();
+
+            const top10 = sortedByRank.slice(0, 10);
+            const maxVotes = top10.length > 0 && top10[0].totalVotes > 0 ? top10[0].totalVotes : 1;
+            const listEl = document.getElementById('leaderboard-list');
+
+            if (totalAllVotes === 0) {
+                listEl.innerHTML = `
+                    <div class="col-span-full py-4 text-center text-xs text-slate-500">
+                        まだ確定した投票がありません。下のリストから好きな項目に投票して「本日の投票を確定する」を押すと、ここに累計ランキングが表示されます！
+                    </div>
+                `;
+                return;
+            }
+
+            listEl.innerHTML = top10.map((item) => {
+                const rank = rankMap[item.id];
+                const barWidth = Math.round((item.totalVotes / maxVotes) * 100);
+                let badgeClass = 'bg-slate-100 text-slate-700';
+                if (rank === 1) badgeClass = 'bg-amber-400 text-amber-950 ring-2 ring-amber-200';
+                else if (rank === 2) badgeClass = 'bg-slate-300 text-slate-900';
+                else if (rank === 3) badgeClass = 'bg-amber-700 text-white';
+
+                return `
+                    <div class="flex items-center gap-3">
+                        <span class="w-6 h-6 rounded-lg flex items-center justify-center text-xs font-black shrink-0 ${badgeClass}">
+                            ${rank}
+                        </span>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-baseline justify-between gap-2 mb-1">
+                                <span class="text-xs font-bold text-slate-800 truncate">${escapeHtml(item.name)}</span>
+                                <span class="text-xs font-extrabold text-indigo-600 tabular-nums shrink-0">${item.totalVotes.toLocaleString()} 票</span>
+                            </div>
+                            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                                <div class="h-full bg-gradient-to-r from-indigo-500 to-violet-500 rounded-full transition-all duration-500" style="width: ${barWidth}%"></div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // 選択肢一覧の描画
+        function renderCandidates(rankMap, todayVotesMap, voted, remaining) {
+            const container = document.getElementById('candidates-container');
+            const emptyState = document.getElementById('empty-state');
+            const query = uiState.searchQuery.trim().toLowerCase();
+
+            // フィルタリング
+            let filtered = state.candidates.filter(item => {
+                const todayVal = todayVotesMap[item.id] || 0;
+                if (uiState.filterTab === 'selected' && todayVal === 0) return false;
+                if (uiState.filterTab === 'top' && rankMap[item.id] > 30) return false;
+
+                if (query) {
+                    const matchName = item.name.toLowerCase().includes(query);
+                    const matchCat = (item.category || '').toLowerCase().includes(query);
+                    const matchId = String(item.id) === query || `no.${item.id}` === query;
+                    return matchName || matchCat || matchId;
+                }
+                return true;
+            });
+
+            // ソート
+            filtered.sort((a, b) => {
+                if (uiState.sortBy === 'rank' || uiState.filterTab === 'top') {
+                    if (b.totalVotes !== a.totalVotes) return b.totalVotes - a.totalVotes;
+                    return a.id - b.id;
+                }
+                if (uiState.sortBy === 'today') {
+                    const va = todayVotesMap[a.id] || 0;
+                    const vb = todayVotesMap[b.id] || 0;
+                    if (vb !== va) return vb - va;
+                    return a.id - b.id;
+                }
+                return a.id - b.id;
+            });
+
+            document.getElementById('visible-items-count').textContent = String(filtered.length);
+
+            if (filtered.length === 0) {
+                container.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            emptyState.classList.add('hidden');
+
+            // HTML文字列一括生成（150件を高速描画）
+            const html = filtered.map(item => {
+                const todayVal = todayVotesMap[item.id] || 0;
+                const rank = rankMap[item.id];
+                const isSelected = todayVal > 0;
+
+                // 0〜5のクイック選択ピルボタン生成
+                let pillsHtml = '';
+                for (let n = 0; n <= MAX_VOTES_PER_ITEM; n++) {
+                    const active = todayVal === n;
+                    const wouldExceed = !voted && (n - todayVal > remaining);
+                    let btnStyle = '';
+                    if (active) {
+                        btnStyle = n === 0
+                            ? 'bg-slate-700 text-white border-slate-700 font-extrabold'
+                            : 'bg-indigo-600 text-white border-indigo-600 font-extrabold vote-pill-active';
+                    } else if (voted || wouldExceed) {
+                        btnStyle = 'bg-slate-50 text-slate-300 border-slate-100 cursor-not-allowed';
+                    } else {
+                        btnStyle = 'bg-white text-slate-600 border-slate-200 hover:border-indigo-400 hover:text-indigo-600 hover:bg-indigo-50/50';
+                    }
+
+                    pillsHtml += `
+                        <button type="button"
+                            data-action="set-vote"
+                            data-id="${item.id}"
+                            data-val="${n}"
+                            ${voted || wouldExceed ? 'disabled' : ''}
+                            class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border text-xs transition-all flex items-center justify-center ${btnStyle}">
+                            ${n}
+                        </button>
+                    `;
+                }
+
+                const canMinus = !voted && todayVal > 0;
+                const canPlus = !voted && todayVal < MAX_VOTES_PER_ITEM && remaining > 0;
+
+                return `
+                    <div class="bg-white rounded-2xl p-4 border transition-all flex flex-col justify-between gap-3 ${
+                        isSelected
+                            ? 'border-indigo-400 ring-2 ring-indigo-500/15 shadow-sm bg-indigo-50/10'
+                            : 'border-slate-200/90 hover:border-slate-300 shadow-2xs'
+                    }">
+                        <!-- 上部：番号・ランク・カテゴリ・累計票数 -->
+                        <div>
+                            <div class="flex items-center justify-between gap-2 mb-1.5">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 tabular-nums">
+                                        #${item.id}
+                                    </span>
+                                    <span class="text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                                        rank <= 3 && item.totalVotes > 0
+                                            ? 'bg-amber-100 text-amber-800'
+                                            : 'bg-slate-50 text-slate-500 border border-slate-200/60'
+                                    }">
+                                        ${rank}位
+                                    </span>
+                                    ${item.category ? `<span class="text-[10px] font-medium text-slate-400 truncate max-w-[130px]">${escapeHtml(item.category)}</span>` : ''}
+                                </div>
+                                <div class="text-right shrink-0">
+                                    <span class="text-xs font-extrabold text-slate-700 tabular-nums">${item.totalVotes.toLocaleString()}</span>
+                                    <span class="text-[10px] text-slate-400 font-semibold">累計票</span>
+                                </div>
+                            </div>
+
+                            <!-- 選択肢タイトル -->
+                            <h3 class="text-sm sm:text-[15px] font-bold text-slate-900 leading-snug line-clamp-2" title="${escapeHtml(item.name)}">
+                                ${escapeHtml(item.name)}
+                            </h3>
+                        </div>
+
+                        <!-- 下部：本日の投票コントローラー（- / 0〜5ピル / +） -->
+                        <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-1.5">
+                            <div class="flex items-center gap-1">
+                                <button type="button"
+                                    data-action="delta-vote"
+                                    data-id="${item.id}"
+                                    data-delta="-1"
+                                    ${!canMinus ? 'disabled' : ''}
+                                    aria-label="1票減らす"
+                                    class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-700 font-bold hover:bg-slate-100 disabled:opacity-30 disabled:pointer-events-none transition">
+                                    −
+                                </button>
+                                <div class="flex items-center gap-1">
+                                    ${pillsHtml}
+                                </div>
+                                <button type="button"
+                                    data-action="delta-vote"
+                                    data-id="${item.id}"
+                                    data-delta="1"
+                                    ${!canPlus ? 'disabled' : ''}
+                                    aria-label="1票増やす"
+                                    class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-700 font-bold hover:bg-slate-100 disabled:opacity-30 disabled:pointer-events-none transition">
+                                    ＋
+                                </button>
+                            </div>
+
+                            <div class="text-right shrink-0 pl-1">
+                                <span class="text-xs font-black tabular-nums ${todayVal > 0 ? 'text-indigo-600' : 'text-slate-300'}">
+                                    +${todayVal}票
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            container.innerHTML = html;
+        }
+
+        // XSS対策エスケープ
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        // 投票確定モーダルを開く
+        function openConfirmModal() {
+            const usedTotal = getTodayUsedVotesTotal();
+            if (usedTotal === 0) {
+                showToast('1票以上配分してから確定してください。', 'warning');
+                return;
+            }
+
+            const remaining = MAX_DAILY_VOTES - usedTotal;
+            const warningBox = document.getElementById('confirm-warning-box');
+            if (remaining > 0) {
+                warningBox.classList.remove('hidden');
+                document.getElementById('confirm-remaining-votes').textContent = String(remaining);
+            } else {
+                warningBox.classList.add('hidden');
+            }
+
+            document.getElementById('confirm-total-votes').textContent = String(usedTotal);
+
+            const summaryList = document.getElementById('confirm-summary-list');
+            const selectedEntries = Object.entries(state.draftVotes)
+                .filter(([, count]) => count > 0)
+                .map(([id, count]) => {
+                    const cand = state.candidates.find(c => c.id === Number(id));
+                    return { id: Number(id), name: cand ? cand.name : `項目 #${id}`, count };
+                })
+                .sort((a, b) => b.count - a.count || a.id - b.id);
+
+            summaryList.innerHTML = selectedEntries.map(entry => `
+                <div class="py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600 font-bold text-[10px]">#${entry.id}</span>
+                        <span class="font-bold text-slate-800 truncate">${escapeHtml(entry.name)}</span>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-700 font-extrabold shrink-0">
+                        ${entry.count} 票
+                    </span>
+                </div>
+            `).join('');
+
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        // 本日の投票を最終確定する処理
+        function executeFinalVoteSubmission() {
+            if (hasVotedToday()) return;
+
+            const today = getEffectiveDateStr();
+            const submittedMap = { ...state.draftVotes };
+            const totalSubmitted = Object.values(submittedMap).reduce((s, v) => s + v, 0);
+
+            if (totalSubmitted === 0 || totalSubmitted > MAX_DAILY_VOTES) return;
+
+            // 累計得票数に加算
+            state.candidates.forEach(cand => {
+                const add = submittedMap[cand.id] || 0;
+                if (add > 0) {
+                    cand.totalVotes += add;
+                }
+            });
+
+            // 本日の投票記録を保存しドラフトをクリア
+            state.votedDates[today] = submittedMap;
+            state.draftVotes = {};
+
+            saveState();
+            closeConfirmModal();
+            renderAll();
+            showToast(`本日の投票（計${totalSubmitted}票）を確定しました！`, 'success');
+        }
+
+        // 次の日に進める（テスト用機能）
+        function simulateNextDay() {
+            state.dayOffset += 1;
+            state.draftVotes = {};
+            saveState();
+            renderAll();
+            const newDate = formatJapaneseDate(getEffectiveDateStr());
+            showToast(`日付を ${newDate} に進めました！新たに20票投票できます。`, 'info');
+        }
+
+        // 選択肢管理モーダルを開く
+        function openManageModal() {
+            document.getElementById('input-poll-title').value = state.pollTitle;
+            const lines = state.candidates.map(c => c.category ? `${c.name}, ${c.category}` : c.name);
+            const textarea = document.getElementById('textarea-candidates');
+            textarea.value = lines.join('\n');
+            document.getElementById('editor-line-count').textContent = String(lines.length);
+
+            const modal = document.getElementById('manage-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeManageModal() {
+            const modal = document.getElementById('manage-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        // テキストエリアから選択肢を更新
+        function saveEditedCandidates() {
+            const newTitle = document.getElementById('input-poll-title').value.trim() || '毎日マルチ投票ランキング';
+            const rawText = document.getElementById('textarea-candidates').value;
+            const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+
+            if (lines.length === 0) {
+                showToast('少なくとも1つ以上の選択肢を入力してください。', 'warning');
+                return;
+            }
+
+            // 既存の同名項目の累計票数は可能な限り引き継ぐ
+            const prevVotesByName = new Map();
+            state.candidates.forEach(c => prevVotesByName.set(c.name, c.totalVotes));
+
+            const updatedList = lines.map((line, idx) => {
+                const parts = line.split(/[,，\t]/);
+                const name = parts[0].trim();
+                const category = parts.length > 1 ? parts.slice(1).join(' ').trim() : '';
+                return {
+                    id: idx + 1,
+                    name,
+                    category,
+                    totalVotes: prevVotesByName.get(name) || 0
+                };
+            });
+
+            state.pollTitle = newTitle;
+            state.candidates = updatedList;
+            state.draftVotes = {};
+            saveState();
+            closeManageModal();
+            renderAll();
+            showToast(`${updatedList.length}件の選択肢を保存しました！`, 'success');
+        }
+
+        // CSVエクスポート
+        function exportResultsCsv() {
+            const { sortedByRank, rankMap } = computeRanks();
+            const todayVotesMap = getTodayVotesMap();
+            const header = ['順位', '番号', '選択肢名', 'カテゴリ', '累計得票数', '本日の配分票数'];
+            const rows = sortedByRank.map(item => [
+                rankMap[item.id],
+                item.id,
+                `"${item.name.replace(/"/g, '""')}"`,
+                `"${(item.category || '').replace(/"/g, '""')}"`,
+                item.totalVotes,
+                todayVotesMap[item.id] || 0
+            ]);
+
+            const csvContent = '\uFEFF' + [header.join(','), ...rows.map(r => r.join(','))].join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `vote_results_${getEffectiveDateStr()}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('集計結果のCSVファイルをダウンロードしました。', 'success');
+        }
+
+        // イベントリスナー登録
+        function bindEvents() {
+            // 選択肢コンテナのイベント委譲（0〜5ピル & +/-ボタン）
+            document.getElementById('candidates-container').addEventListener('click', (e) => {
+                const btn = e.target.closest('button[data-action]');
+                if (!btn || btn.disabled) return;
+
+                const action = btn.dataset.action;
+                const id = Number(btn.dataset.id);
+                const current = state.draftVotes[id] || 0;
+
+                if (action === 'set-vote') {
+                    const val = Number(btn.dataset.val);
+                    setItemVote(id, val);
+                } else if (action === 'delta-vote') {
+                    const delta = Number(btn.dataset.delta);
+                    setItemVote(id, current + delta);
+                }
+            });
+
+            // 検索バー
+            const searchInput = document.getElementById('search-input');
+            const clearSearchBtn = document.getElementById('btn-clear-search');
+            searchInput.addEventListener('input', (e) => {
+                uiState.searchQuery = e.target.value;
+                clearSearchBtn.classList.toggle('hidden', !uiState.searchQuery);
+                const { rankMap } = computeRanks();
+                renderCandidates(rankMap, getTodayVotesMap(), hasVotedToday(), MAX_DAILY_VOTES - getTodayUsedVotesTotal());
+            });
+
+            clearSearchBtn.addEventListener('click', () => {
+                searchInput.value = '';
+                uiState.searchQuery = '';
+                clearSearchBtn.classList.add('hidden');
+                renderAll();
+            });
+
+            // フィルタータブ
+            document.querySelectorAll('.filter-tab').forEach(tab => {
+                tab.addEventListener('click', () => {
+                    uiState.filterTab = tab.dataset.filter;
+                    document.querySelectorAll('.filter-tab').forEach(t => {
+                        t.className = 'filter-tab px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition';
+                    });
+                    tab.className = 'filter-tab px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs transition';
+                    renderAll();
+                });
+            });
+
+            // ソート順
+            document.getElementById('sort-select').addEventListener('change', (e) => {
+                uiState.sortBy = e.target.value;
+                renderAll();
+            });
+
+            // フィルターリセットボタン
+            document.getElementById('btn-reset-filters').addEventListener('click', () => {
+                searchInput.value = '';
+                uiState.searchQuery = '';
+                uiState.filterTab = 'all';
+                clearSearchBtn.classList.add('hidden');
+                document.querySelectorAll('.filter-tab').forEach(t => {
+                    t.className = t.dataset.filter === 'all'
+                        ? 'filter-tab px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs transition'
+                        : 'filter-tab px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition';
+                });
+                renderAll();
+            });
+
+            // リーダーボード開閉
+            document.getElementById('btn-toggle-leaderboard').addEventListener('click', () => {
+                uiState.leaderboardOpen = !uiState.leaderboardOpen;
+                const body = document.getElementById('leaderboard-body');
+                const text = document.getElementById('leaderboard-toggle-text');
+                body.classList.toggle('hidden', !uiState.leaderboardOpen);
+                text.textContent = uiState.leaderboardOpen ? '閉じる' : 'ランキングを開く';
+            });
+
+            // 配分クリア
+            document.getElementById('btn-clear-draft').addEventListener('click', () => {
+                if (hasVotedToday()) return;
+                state.draftVotes = {};
+                saveState();
+                renderAll();
+                showToast('本日の未確定配分をクリアしました。', 'info');
+            });
+
+            // 本日の投票を確定するボタン
+            document.getElementById('btn-submit-votes').addEventListener('click', openConfirmModal);
+            document.querySelectorAll('.close-confirm-modal').forEach(btn => {
+                btn.addEventListener('click', closeConfirmModal);
+            });
+            document.getElementById('btn-final-confirm').addEventListener('click', executeFinalVoteSubmission);
+
+            // 次の日に進める（テスト用）
+            document.getElementById('btn-next-day').addEventListener('click', simulateNextDay);
+
+            // 管理モーダル開閉・保存
+            document.getElementById('btn-open-manage').addEventListener('click', openManageModal);
+            document.getElementById('btn-close-manage').addEventListener('click', closeManageModal);
+            document.getElementById('btn-cancel-manage').addEventListener('click', closeManageModal);
+            document.getElementById('btn-save-candidates').addEventListener('click', saveEditedCandidates);
+            document.getElementById('btn-export-csv').addEventListener('click', exportResultsCsv);
+
+            // テキストエリア行数カウント
+            document.getElementById('textarea-candidates').addEventListener('input', (e) => {
+                const count = e.target.value.split(/\r?\n/).filter(l => l.trim().length > 0).length;
+                document.getElementById('editor-line-count').textContent = String(count);
+            });
+
+            // 全データ初期化モーダル
+            const resetModal = document.getElementById('reset-confirm-modal');
+            document.getElementById('btn-reset-sample').addEventListener('click', () => {
+                resetModal.classList.remove('hidden');
+                resetModal.classList.add('flex');
+            });
+            document.getElementById('btn-cancel-reset').addEventListener('click', () => {
+                resetModal.classList.add('hidden');
+                resetModal.classList.remove('flex');
+            });
+            document.getElementById('btn-execute-reset').addEventListener('click', () => {
+                localStorage.removeItem(STORAGE_KEY);
+                state = {
+                    pollTitle: '毎日マルチ投票ランキング（全150項目）',
+                    candidates: generateDefault150Candidates(),
+                    dayOffset: 0,
+                    votedDates: {},
+                    draftVotes: {}
+                };
+                saveState();
+                resetModal.classList.add('hidden');
+                resetModal.classList.remove('flex');
+                closeManageModal();
+                renderAll();
+                showToast('全データを初期状態の150件にリセットしました。', 'success');
+            });
+        }
+
+        // 初期化実行
+        window.addEventListener('DOMContentLoaded', () => {
+            loadState();
+            bindEvents();
+            renderAll();
+            if (window.lucide) {
+                lucide.createIcons();
+            }
+        });
+    </script>
+</body>
+</html>
